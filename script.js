@@ -8,6 +8,8 @@ let savedInspections = [];
 let currentInspection = null;
 let deferredInstallPrompt = null;
 let signatureState = { drawing: false, lastX: 0, lastY: 0 };
+let openCategories = new Set();
+let isPrinting = false;
 
 function loadSavedInspections() {
   try {
@@ -159,9 +161,18 @@ function renderInspectionForm() {
   const unsetCount = totalItems - okCount - nioCount;
 
   const categoriesHtml = currentInspection.categories
-    .map((category, categoryIndex) => `
-      <section class="card">
-        <h2>${escapeHtml(category.category)}</h2>
+    .map((category, categoryIndex) => {
+      const categoryNio = category.items.filter(item => item.status === 'nio').length;
+      const categoryDone = category.items.filter(item => item.status !== 'unset').length;
+      return `
+      <details class="card category-card" data-category="${categoryIndex}" ${openCategories.has(categoryIndex) ? 'open' : ''}>
+        <summary class="category-summary">
+          <h2 class="category-title">${escapeHtml(category.category)}</h2>
+          <span class="category-meta">
+            ${categoryNio > 0 ? `<span class="status-pill status-not-ok">${categoryNio} ${categoryNio === 1 ? 'Mangel' : 'Mängel'}</span>` : ''}
+            <span class="category-progress">${categoryDone}/${category.items.length} geprüft</span>
+          </span>
+        </summary>
         ${category.items.map((item, itemIndex) => {
           const statusClass = getStatusClass(item.status);
           const itemId = `item-${categoryIndex}-${itemIndex}`;
@@ -198,8 +209,9 @@ function renderInspectionForm() {
             </article>
           `;
         }).join('')}
-      </section>
-    `).join('');
+      </details>
+    `;
+    }).join('');
 
   return `
     <section class="card">
@@ -396,6 +408,7 @@ function handleAppClick(event) {
       return;
     }
     currentInspection = buildInspection(select.value);
+    openCategories = new Set();
     persistCurrentInspection();
     render();
     return;
@@ -472,6 +485,23 @@ function handleAppClick(event) {
     removeItemPhoto(categoryIndex, itemIndex);
     return;
   }
+}
+
+function handleCategoryToggle(event) {
+  const details = event.target;
+  if (isPrinting || !(details instanceof HTMLDetailsElement) || !details.dataset.category) return;
+  const index = Number(details.dataset.category);
+  if (details.open) {
+    openCategories.add(index);
+  } else {
+    openCategories.delete(index);
+  }
+}
+
+function setAllCategoriesOpen(shouldOpen) {
+  document.querySelectorAll('details.category-card').forEach(details => {
+    details.open = shouldOpen || openCategories.has(Number(details.dataset.category));
+  });
 }
 
 function handleAppChange(event) {
@@ -584,6 +614,7 @@ function loadSavedInspection(id) {
   const entry = savedInspections.find(item => item.id === id);
   if (!entry) return;
   currentInspection = JSON.parse(JSON.stringify(entry));
+  openCategories = new Set();
   persistCurrentInspection();
   render();
 }
@@ -618,6 +649,7 @@ function init() {
   app.addEventListener('click', handleAppClick);
   app.addEventListener('input', handleAppInput);
   app.addEventListener('change', handleAppChange);
+  app.addEventListener('toggle', handleCategoryToggle, true);
   registerServiceWorker();
 }
 
@@ -625,6 +657,16 @@ window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   deferredInstallPrompt = event;
   render();
+});
+
+window.addEventListener('beforeprint', () => {
+  isPrinting = true;
+  setAllCategoriesOpen(true);
+});
+
+window.addEventListener('afterprint', () => {
+  setAllCategoriesOpen(false);
+  isPrinting = false;
 });
 
 window.addEventListener('appinstalled', () => {

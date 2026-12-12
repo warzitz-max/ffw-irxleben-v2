@@ -1,4 +1,4 @@
-const CACHE_NAME = 'feuerwehr-pruefung-v1';
+const CACHE_NAME = 'feuerwehr-pruefung-v2';
 const ASSETS = [
   './',
   './index.html',
